@@ -72,7 +72,9 @@ test.describe("Admin users list", () => {
     await expect(row.getByRole("cell").first()).toHaveText("Benjamin Carter");
     await expect(row.getByRole("cell").nth(2)).toHaveText("professor");
 
+    // The unfiltered load must land first, since the page does not drop a stale response
     await page.reload();
+    await expect(page.getByRole("table")).toBeVisible();
     await filterTab(page, "professor").click();
     // Sorted by name, so Benjamin comes before Dr. Elena Park
     await expectRows(page, [ben.email, scenario.professor.email]);

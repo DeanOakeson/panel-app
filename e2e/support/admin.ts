@@ -117,14 +117,20 @@ export function tableRow(page: Page, text: string): Locator {
   return page.getByRole("table").getByRole("row").filter({ hasText: text });
 }
 
-/** Expects the table's body rows to contain exactly these texts, one per row, in this order. */
+/** Escapes text for use inside a regular expression. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Expects the table's body rows to contain exactly these texts, one per row,
+ * in this order. Count and contents are checked in one retrying assertion, so
+ * a loading or empty placeholder row never satisfies it.
+ */
 export async function expectRows(page: Page, texts: string[]) {
   const rows = page.getByRole("table").getByRole("row").filter({ has: page.getByRole("cell") });
 
-  await expect(rows).toHaveCount(texts.length);
-  for (const [index, text] of texts.entries()) {
-    await expect(rows.nth(index)).toContainText(text);
-  }
+  await expect(rows).toHaveText(texts.map((text) => new RegExp(escapeRegExp(text))));
 }
 
 /** Returns a section of the course detail page by its heading, such as "Course details". */
