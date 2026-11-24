@@ -333,6 +333,7 @@ describe("POST /api/classes/[classId]/assignments/[assignmentId]/submit", () => 
     )).toEqual(["second.pdf", "third.pdf", "fourth.pdf"]);
 
     expect(storage.remove).toHaveBeenCalledWith([oldestFilePath]);
+    expect((await getAdminDb().collection("storageCleanupTasks").get()).empty).toBe(true);
   });
 
   it("keeps the new submission when removing an old file fails", async () => {

@@ -391,7 +391,9 @@ describe("PUT /api/classes/[classId]/assignments/[assignmentId]/exceptions/[stud
 
 describe("changing an existing exception through PUT", () => {
   beforeEach(async () => {
-    await grant({ dueDate: futureDate, reason: "Original" });
+    const res = await grant({ dueDate: futureDate, reason: "Original" });
+
+    expect(res.status).toBe(201);
   });
 
   it.each([
@@ -400,6 +402,7 @@ describe("changing an existing exception through PUT", () => {
     { label: "another student", status: 403, token: () => otherToken },
   ])("returns $status for $label and changes nothing", async ({ status, token }) => {
     const before = (await exceptionDoc(studentUid).get()).data();
+    expect(before?.reason).toBe("Original");
 
     const res = await grant({ dueDate: "2099-06-01", allowResubmit: true, reason: "Changed" }, token());
 
@@ -410,6 +413,7 @@ describe("changing an existing exception through PUT", () => {
   it("returns 403 for a professor who does not teach the class and changes nothing", async () => {
     const { idToken } = await createSignedInUser("other@example.com", "professor");
     const before = (await exceptionDoc(studentUid).get()).data();
+    expect(before?.reason).toBe("Original");
 
     const res = await grant({ dueDate: "2099-06-01", reason: "Changed" }, idToken);
 
