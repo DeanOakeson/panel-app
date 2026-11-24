@@ -5,7 +5,16 @@ import {
   filterButton,
   studentCard,
 } from "./support/grading";
-import { BEN_SCORE, CARA_FEEDBACK, CARA_SCORE } from "./support/scenario";
+import {
+  api,
+  BEN_SCORE,
+  CARA_FEEDBACK,
+  CARA_SCORE,
+  dateFromToday,
+  submit,
+  submitAttempts,
+  type Person,
+} from "./support/scenario";
 import { STUB_URL } from "./support/env";
 
 test.describe("Professor views student submissions", () => {
@@ -179,4 +188,79 @@ test.describe("Professor views student submissions", () => {
       ),
     ).toBeVisible();
   });
+
+  test("shows when a student first submitted, on time, after the first attempt rotates out", async ({
+    page,
+    scenario,
+  }) => {
+    const { open, course, professor, students } = scenario;
+    const firstSubmittedAt = await submittedAtOf(professor, course.id, open.id, students.ava);
+
+    await submitAttempts(students.ava, course.id, open.id, [
+      "Martin_Homework2_v2.pdf",
+      "Martin_Homework2_v3.pdf",
+      "Martin_Homework2_v4.pdf",
+    ]);
+
+    await signIn(page, professor);
+    await page.goto(open.path);
+    const ava = studentCard(page, "Ava Martin");
+    await expect(ava).toContainText("Martin_Homework2_v4.pdf");
+    await expect(ava.getByText(`First submitted ${mountainTime(firstSubmittedAt)}, on time`, { exact: true })).toBeVisible();
+
+    // A student whose only attempt is the current one gets no extra line
+    await page.goto(scenario.closed.path);
+    await expect(studentCard(page, "Cara Diaz")).toContainText("Diaz_Project1.pdf");
+    await expect(studentCard(page, "Cara Diaz").getByText(/^First submitted /)).toHaveCount(0);
+  });
+
+  test("shows a late first submission after on-time resubmissions", async ({ page, scenario }) => {
+    const { open, course, professor, students } = scenario;
+    const assignmentRoute = `/api/classes/${course.id}/assignments/${open.id}`;
+
+    await api("PATCH", assignmentRoute, professor.token, {
+      dueDate: dateFromToday(-2),
+      lateUntil: dateFromToday(5),
+    });
+    await submit(students.dev, course.id, open.id, "Patel_Homework2.pdf");
+    const firstSubmittedAt = await submittedAtOf(professor, course.id, open.id, students.dev);
+
+    await api("PATCH", assignmentRoute, professor.token, { dueDate: dateFromToday(7), lateUntil: null });
+    await submitAttempts(students.dev, course.id, open.id, [
+      "Patel_Homework2_v2.pdf",
+      "Patel_Homework2_v3.pdf",
+      "Patel_Homework2_v4.pdf",
+    ]);
+
+    await signIn(page, professor);
+    await page.goto(open.path);
+    const dev = studentCard(page, "Dev Patel");
+    await expect(dev).toContainText("Patel_Homework2_v4.pdf");
+    await expect(dev.getByText("Late", { exact: true })).toHaveCount(0);
+    await expect(dev.getByText(`First submitted ${mountainTime(firstSubmittedAt)}, late`, { exact: true })).toBeVisible();
+  });
 });
+
+/** Returns a student's current submittedAt from the professor's list. */
+async function submittedAtOf(professor: Person, courseId: string, assignmentId: string, student: Person) {
+  const { students } = await api<{ students: { studentId: string; submittedAt?: string }[] }>(
+    "GET",
+    `/api/classes/${courseId}/assignments/${assignmentId}/submit`,
+    professor.token
+  );
+
+  return students.find((row) => row.studentId === student.uid)!.submittedAt!;
+}
+
+/** Formats an instant the way the professor's list shows it, like "Nov 1, 3:04 PM MT". */
+function mountainTime(instant: string) {
+  const formatted = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(instant));
+
+  return `${formatted} MT`;
+}

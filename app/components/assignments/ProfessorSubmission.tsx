@@ -613,6 +613,15 @@ function SubmissionCard({
             </span>
           )}
         </p>
+
+        {student.firstSubmittedAt &&
+          student.firstSubmittedAt !== student.submittedAt && (
+            <p className="text-sm text-gray-500 dark:text-zinc-400">
+              {`First submitted ${formatTimestamp(student.firstSubmittedAt)}, ${
+                student.firstSubmissionLate ? "late" : "on time"
+              }`}
+            </p>
+          )}
       </div>
 
       <div className="mt-3">
