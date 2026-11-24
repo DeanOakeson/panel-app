@@ -54,6 +54,7 @@ test.describe("Admin creates a course", () => {
     await expect(tableRow(page, CAPSTONE.name)).toContainText(professor.name);
   });
 
+  // Create class stays disabled while the list is down, so the form's own error can't show beside this one
   test("shows an error when the professors fail to load, and Try again loads them", async ({ page, scenario }) => {
     await failOnce(page, apiUrl("/api/admin/users", { role: "professor" }), "Failed to load users.");
     await signIn(page, scenario.admin);
@@ -89,7 +90,7 @@ test.describe("Admin creates a course", () => {
     await expect(form.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(form.getByLabel("Course code")).toHaveValue(CAPSTONE.courseCode);
 
-    // A year outside 2000 to 2100 is stopped by the browser
+    // The app's own year message can't be reached: the field's min and max stop 1999 first
     await form.getByLabel("Course name").fill(CAPSTONE.name);
     await form.getByLabel("Year").fill("1999");
     await form.getByRole("button", { name: "Create class" }).click();

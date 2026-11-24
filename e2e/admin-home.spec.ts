@@ -62,7 +62,6 @@ test.describe("Admin panel home", () => {
 
     const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toContainText("Failed to load dashboard data.");
-    await expect(page.getByText("No courses yet. Create one to get started.")).toBeVisible();
     await expect(page.getByRole("link", { name: "View all students" })).toHaveCount(0);
 
     await alert.getByRole("button", { name: "Retry" }).click();

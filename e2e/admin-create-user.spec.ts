@@ -73,13 +73,14 @@ test.describe("Admin creates a user", () => {
     await create.click();
     await expect(form.getByText("Name is required.")).toBeVisible();
 
-    // The email field trims spaces away, so the browser stops an empty email
+    // The app's own "Email is required." can't be reached: the email field trims spaces, so the browser stops it first
     await form.getByLabel("Full name").fill(ERIN.name);
     await form.getByLabel("Email").fill("   ");
     await create.click();
     expect(await isValid(form.getByLabel("Email"))).toBe(false);
     await expect(form.getByText("Name is required.")).toBeVisible();
 
+    // The app's own password length message can't be reached: the field's minLength stops a short password first
     await form.getByLabel("Email").fill(ERIN.email);
     await form.getByLabel("Temporary password").fill("abc12");
     await create.click();

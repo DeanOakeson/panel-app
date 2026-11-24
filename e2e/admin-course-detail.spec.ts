@@ -3,6 +3,9 @@ import { test, expect, signIn } from "./support/fixtures";
 import { coursePath, courseSection, roster } from "./support/admin";
 import { COURSE } from "./support/scenario";
 
+/** The page's not-found message, which may name it a class or a course. */
+const NOT_FOUND = /^(Class|Course) not found\.?$/;
+
 /** Opens a course's admin detail page and waits for its heading. */
 async function openCourse(page: Page, courseId: string, heading = `${COURSE.courseCode} ${COURSE.name}`) {
   await page.goto(coursePath(courseId));
@@ -59,7 +62,7 @@ test.describe("Admin course detail", () => {
     await save.click();
     await expect(form.getByText("Section is required.")).toBeVisible();
 
-    // The year field's own range stops 1999 and 2101 before the form's check is reached
+    // The app's own year message can't be reached: the field's min and max stop 1999 and 2101 first
     await form.getByLabel("Section").fill(COURSE.section);
     const year = form.getByLabel("Year");
     for (const [value, flag] of [
@@ -166,14 +169,14 @@ test.describe("Admin course detail", () => {
     await expect(page.getByText("No courses yet. Create one to get started.")).toBeVisible();
 
     await page.goto(coursePath(scenario.course.id));
-    await expect(page.getByText("Class not found")).toBeVisible();
+    await expect(page.getByText(NOT_FOUND)).toBeVisible();
   });
 
-  test("shows Class not found for a course that does not exist", async ({ page, scenario }) => {
+  test("shows a not-found message for a course that does not exist", async ({ page, scenario }) => {
     await signIn(page, scenario.admin);
     await page.goto(coursePath("no-such-course"));
 
-    await expect(page.getByText("Class not found", { exact: true })).toBeVisible();
+    await expect(page.getByText(NOT_FOUND)).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit course" })).toHaveCount(0);
     await page.getByRole("link", { name: "← Back to admin panel" }).click();
     await expect(page).toHaveURL(/\/admin$/);

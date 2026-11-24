@@ -43,6 +43,7 @@ test.describe("Admin opens and closes enrollment", () => {
     pageAs,
   }) => {
     const erin = await createStudent("Erin Walsh", "erin.walsh@students.example.edu");
+    await createCourse(scenario, CAPSTONE);
 
     await signIn(page, scenario.admin);
     await page.goto(coursePath(scenario.course.id));
@@ -53,11 +54,11 @@ test.describe("Admin opens and closes enrollment", () => {
     await expect(details.getByRole("definition").last()).toHaveText("Closed");
     await expect(details.getByRole("button", { name: "Open enrollment" })).toBeVisible();
 
-    // The only course is closed, so the student's list reads as if there were none
+    // The open course shows the list has loaded, and the closed one is not offered
     const student = await pageAs(erin);
-    await expect(student.getByRole("heading", { name: "Browse courses" })).toBeVisible();
-    await expect(student.getByText("No courses have been created yet.")).toBeVisible();
+    await expect(browseRow(student, CAPSTONE.name).getByRole("button", { name: "Enroll" })).toBeVisible();
     await expect(browseRow(student, COURSE.name)).toHaveCount(0);
+    await expect(student.getByRole("button", { name: "Enroll" })).toHaveCount(1);
 
     await details.getByRole("button", { name: "Open enrollment" }).click();
     await expect(page.getByText("Enrollment opened.")).toBeVisible();
@@ -165,7 +166,7 @@ test.describe("Admin decides enrollment requests", () => {
     await expect(myClass(student, CAPSTONE.name)).toHaveCount(0);
   });
 
-  test("disables every button while one request is being decided", async ({ page, scenario }) => {
+  test("disables every Approve and Reject button while one request is being decided", async ({ page, scenario }) => {
     const { ava, ben } = scenario.students;
     const capstone = await createCourse(scenario, CAPSTONE);
     await requestEnrollment(ava, capstone.id, "2026-11-01T09:00:00.000Z");

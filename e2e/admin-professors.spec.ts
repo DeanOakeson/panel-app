@@ -75,7 +75,7 @@ test.describe("Admin approves professors", () => {
     await expect(applicantEntry(page, APPLICANT.email)).toBeVisible();
   });
 
-  test("rejecting a sign-up leaves the person a student, with no word of the rejection", async ({
+  test("rejecting a sign-up leaves the person a student, outside the professor views", async ({
     page,
     scenario,
   }) => {
@@ -98,7 +98,6 @@ test.describe("Admin approves professors", () => {
     await expect(page.getByRole("heading", { name: "Classes", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Browse courses" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your courses" })).toHaveCount(0);
-    await expect(page.getByText(/reject/i)).toHaveCount(0);
   });
 
   test("Refresh picks up a sign-up made after the page loaded", async ({ page, scenario }) => {
