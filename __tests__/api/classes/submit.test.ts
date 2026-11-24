@@ -362,4 +362,118 @@ describe("POST /api/classes/[classId]/assignments/[assignmentId]/submit", () => 
     expect(storage.remove).toHaveBeenCalled();
   });
 
+  describe("the submission window at its closing instant", () => {
+    /** Submits with the clock set to `instant`. Only Date is faked, so emulator requests still run. */
+    async function submitAt(instant: string, idToken: string, name = "essay.pdf") {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.parse(instant));
+
+      try {
+        return await postSubmission(pdf(name), idToken);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    it.each([
+      {
+        label: "a due date",
+        window: { dueDate: "2026-01-05" },
+        lastAccepted: "2026-01-06T06:59:59.999Z",
+        isLate: false,
+      },
+      {
+        label: "a due date on the day DST starts",
+        window: { dueDate: "2026-03-08" },
+        lastAccepted: "2026-03-09T05:59:59.999Z",
+        isLate: false,
+      },
+      {
+        label: "a late-until date",
+        window: { dueDate: "2026-01-05", lateUntil: "2026-01-08" },
+        lastAccepted: "2026-01-09T06:59:59.999Z",
+        isLate: true,
+      },
+      {
+        label: "a late-until date on the day DST ends",
+        window: { dueDate: "2026-10-30", lateUntil: "2026-11-01" },
+        lastAccepted: "2026-11-02T06:59:59.999Z",
+        isLate: true,
+      },
+    ])(
+      "accepts at the last millisecond of $label and refuses 1 ms later",
+      async ({ window, lastAccepted, isLate }) => {
+        const { uid, idToken } = await createEnrolledStudent();
+        await assignmentDoc().update(window);
+
+        const accepted = await submitAt(lastAccepted, idToken, "first.pdf");
+        const refused = await submitAt(
+          new Date(Date.parse(lastAccepted) + 1).toISOString(),
+          idToken,
+          "second.pdf",
+        );
+
+        expect(accepted.status).toBe(201);
+        expect(refused.status).toBe(403);
+        expect((await submissionDoc(uid).get()).data()).toMatchObject({
+          fileName: "first.pdf",
+          submittedAt: lastAccepted,
+          isLate,
+        });
+      },
+    );
+
+    it.each([
+      {
+        label: "the day DST starts",
+        exception: { dueDate: "2026-03-07", lateUntil: "2026-03-08" },
+        lastOnTime: "2026-03-08T06:59:59.999Z",
+        lastAccepted: "2026-03-09T05:59:59.999Z",
+      },
+      {
+        label: "the day DST ends",
+        exception: { dueDate: "2026-10-31", lateUntil: "2026-11-01" },
+        lastOnTime: "2026-11-01T05:59:59.999Z",
+        lastAccepted: "2026-11-02T06:59:59.999Z",
+      },
+    ])(
+      "holds a locked assignment open through an exception whose late window ends on $label",
+      async ({ exception, lastOnTime, lastAccepted }) => {
+        const { uid, idToken } = await createEnrolledStudent();
+        await assignmentDoc().update({ isLocked: true });
+        await assignmentDoc().collection("exceptions").doc(uid).set({
+          studentId: uid,
+          classId,
+          assignmentId,
+          ...exception,
+          allowResubmit: true,
+          reason: "",
+          grantedBy: "owner",
+          grantedAt: "2026-01-01T00:00:00.000Z",
+        });
+        const afterOnTime = new Date(Date.parse(lastOnTime) + 1).toISOString();
+        const afterAccepted = new Date(Date.parse(lastAccepted) + 1).toISOString();
+
+        const onTime = await submitAt(lastOnTime, idToken, "on-time.pdf");
+        const onTimeDoc = (await submissionDoc(uid).get()).data();
+        const late = await submitAt(afterOnTime, idToken, "late.pdf");
+        const lastLate = await submitAt(lastAccepted, idToken, "last.pdf");
+        const refused = await submitAt(afterAccepted, idToken, "refused.pdf");
+
+        expect([onTime.status, late.status, lastLate.status, refused.status]).toEqual([
+          201, 201, 201, 403,
+        ]);
+        expect(onTimeDoc).toMatchObject({ fileName: "on-time.pdf", isLate: false });
+        const history = (await submissionDoc(uid).get()).data()?.submissionHistory;
+        expect(
+          history.map((entry: { fileName: string; isLate: boolean }) => [entry.fileName, entry.isLate]),
+        ).toEqual([
+          ["on-time.pdf", false],
+          ["late.pdf", true],
+          ["last.pdf", true],
+        ]);
+      },
+    );
+  });
+
 });

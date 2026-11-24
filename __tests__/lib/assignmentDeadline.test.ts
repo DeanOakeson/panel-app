@@ -104,6 +104,27 @@ describe("isLateSubmission", () => {
     ).toBe(true);
   });
 
+  it.each([
+    {
+      label: "the day DST starts",
+      dueDate: "2026-03-08",
+      lastOnTime: "2026-03-09T05:59:59.999Z",
+      firstLate: "2026-03-09T06:00:00.000Z",
+    },
+    {
+      label: "the day DST ends",
+      dueDate: "2026-11-01",
+      lastOnTime: "2026-11-02T06:59:59.999Z",
+      firstLate: "2026-11-02T07:00:00.000Z",
+    },
+  ])(
+    "is on time at 11:59:59.999 PM MT on $label ($dueDate) and late at midnight",
+    ({ dueDate, lastOnTime, firstLate }) => {
+      expect(isLateSubmission(lastOnTime, dueDate)).toBe(false);
+      expect(isLateSubmission(firstLate, dueDate)).toBe(true);
+    }
+  );
+
   it("still marks a submission late when a lateUntil extension exists", () => {
     // Late until does not change the original due-date calculation.
     expect(
