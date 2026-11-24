@@ -98,7 +98,8 @@ test.describe("Professor grants one student a submission exception", () => {
     const { open, course, professor, students } = scenario;
     await api("PATCH", `/api/classes/${course.id}/assignments/${open.id}`, professor.token, { isLocked: true });
 
-    await grantException(professor, course.id, open.id, students.ava, { dueDate: dateFromToday(5) });
+    const dueDate = dateFromToday(5);
+    await grantException(professor, course.id, open.id, students.ava, { dueDate });
 
     await signIn(page, professor);
     await page.goto(open.path);
@@ -113,7 +114,7 @@ test.describe("Professor grants one student a submission exception", () => {
     await expect(avaPage.getByRole("button", { name: "Replace submission" })).toBeDisabled();
 
     await ava.getByRole("button", { name: "Edit exception" }).click();
-    await expect(ava.getByLabel("Due date")).toHaveValue(dateFromToday(5));
+    await expect(ava.getByLabel("Due date")).toHaveValue(dueDate);
     await ava.getByLabel("Allow resubmission").check();
     await ava.getByRole("button", { name: "Save exception" }).click();
     await expect(submissionList(page).getByRole("status")).toHaveText("Exception updated for Ava Martin.");
@@ -138,13 +139,25 @@ test.describe("Professor grants one student a submission exception", () => {
   });
 
   test("tells the student their own due date and how long late work is accepted", async ({
+    page,
     scenario,
     pageAs,
   }) => {
-    const { closed, course, professor, students } = scenario;
+    const { closed, professor, students } = scenario;
     const dueDate = dateFromToday(2);
     const lateUntil = dateFromToday(6);
-    await grantException(professor, course.id, closed.id, students.dev, { dueDate, lateUntil });
+
+    await signIn(page, professor);
+    await page.goto(closed.path);
+    const dev = studentCard(page, "Dev Patel");
+    await dev.getByRole("button", { name: "Grant exception" }).click();
+    await dev.getByLabel("Due date").fill(dueDate);
+    await dev.getByLabel("Late until (optional)").fill(lateUntil);
+    await dev.getByRole("button", { name: "Save exception" }).click();
+    await expect(submissionList(page).getByRole("status")).toHaveText("Exception granted for Dev Patel.");
+    await expect(
+      dev.getByText(`Due ${cutoff(dueDate)} · Late until ${cutoff(lateUntil)}`, { exact: true })
+    ).toBeVisible();
 
     const devPage = await pageAs(students.dev);
     await devPage.goto(closed.path);
@@ -156,41 +169,43 @@ test.describe("Professor grants one student a submission exception", () => {
     ).toBeVisible();
   });
 
-  test("marks a submission late after the exception's due date, inside its late window", async ({
+  test("marks a submission late after the exception's due date, though the class is not yet due", async ({
     page,
     scenario,
     pageAs,
   }) => {
-    const { closed, course, professor, students } = scenario;
-    await grantException(professor, course.id, closed.id, students.dev, {
+    // The class is due next week, so the Late badge can only come from the exception
+    const { open, course, professor, students } = scenario;
+    await api("PATCH", `/api/classes/${course.id}/assignments/${open.id}`, professor.token, { isLocked: true });
+    await grantException(professor, course.id, open.id, students.dev, {
       dueDate: dateFromToday(-1),
       lateUntil: dateFromToday(3),
     });
 
     const devPage = await pageAs(students.dev);
-    await devPage.goto(closed.path);
+    await devPage.goto(open.path);
     await devPage.locator("#assignment-file").setInputFiles({
-      name: "Patel_Project1.pdf",
+      name: "Patel_Homework2.pdf",
       mimeType: "application/pdf",
-      buffer: makePdf("Dev Patel: Project 1"),
+      buffer: makePdf("Dev Patel: Homework 2"),
     });
     await devPage.getByRole("button", { name: "Submit assignment" }).click();
     await expect(devPage.getByText("Assignment submitted successfully!")).toBeVisible();
     const own = ownSubmission(devPage);
-    await expect(own).toContainText("Patel_Project1.pdf");
+    await expect(own).toContainText("Patel_Homework2.pdf");
     await expect(own.getByText("Late", { exact: true })).toBeVisible();
 
     await signIn(page, professor);
-    await page.goto(closed.path);
+    await page.goto(open.path);
     const dev = studentCard(page, "Dev Patel");
     await expectStatus(dev, "Needs grading");
-    await expect(dev).toContainText("Patel_Project1.pdf");
+    await expect(dev).toContainText("Patel_Homework2.pdf");
     await expect(dev.getByText("Late", { exact: true })).toBeVisible();
 
-    // Ava submitted on time before the class closed, and her card is unchanged
+    // Ava submitted on time before the lock, and her card is unchanged
     const ava = studentCard(page, "Ava Martin");
     await expectStatus(ava, "Needs grading");
-    await expect(ava).toContainText("Martin_Project1.pdf");
+    await expect(ava).toContainText("Martin_Homework2.pdf");
     await expect(ava.getByText("Late", { exact: true })).toHaveCount(0);
     await expect(ava.getByText(/^Exception/)).toHaveCount(0);
   });

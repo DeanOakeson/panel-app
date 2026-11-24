@@ -163,11 +163,15 @@ export async function grade(
   });
 }
 
-/** Returns a calendar date in Mountain Time, `days` from today, as YYYY-MM-DD. */
+/**
+ * Returns a calendar date in Mountain Time, `days` from today, as YYYY-MM-DD.
+ * Counts whole calendar days, so a 23- or 25-hour day does not shift it.
+ */
 export function dateFromToday(days: number) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(
-    new Date(Date.now() + days * 24 * 60 * 60 * 1000)
-  );
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 /**
