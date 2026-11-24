@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  differsFromCurrentAttempt,
   hasStoredFirstSubmission,
   readFirstSubmission,
 } from "@/lib/firstSubmission";
@@ -108,5 +109,49 @@ describe("readFirstSubmission", () => {
     expect(readFirstSubmission(undefined, dueDate)).toBeNull();
     expect(readFirstSubmission({ studentId: "ada" }, dueDate)).toBeNull();
     expect(readFirstSubmission({ submittedAt: "not a date", submissionHistory: [] }, dueDate)).toBeNull();
+  });
+});
+
+describe("differsFromCurrentAttempt", () => {
+  it("is false when the current attempt is the first and its lateness matches", () => {
+    expect(
+      differsFromCurrentAttempt(
+        { firstSubmittedAt: late, firstSubmissionLate: true },
+        { submittedAt: late, isLate: true }
+      )
+    ).toBe(false);
+    expect(
+      differsFromCurrentAttempt(
+        { firstSubmittedAt: onTime, firstSubmissionLate: false },
+        { submittedAt: onTime }
+      )
+    ).toBe(false);
+  });
+
+  it("is true when the first attempt is an earlier one", () => {
+    expect(
+      differsFromCurrentAttempt(
+        { firstSubmittedAt: onTime, firstSubmissionLate: false },
+        { submittedAt: later, isLate: false }
+      )
+    ).toBe(true);
+  });
+
+  it("is true when the same attempt is stored late but shown on time", () => {
+    expect(
+      differsFromCurrentAttempt(
+        { firstSubmittedAt: late, firstSubmissionLate: true },
+        { submittedAt: late, isLate: false }
+      )
+    ).toBe(true);
+  });
+
+  it("is false without a record", () => {
+    expect(
+      differsFromCurrentAttempt(
+        { firstSubmittedAt: null, firstSubmissionLate: null },
+        { submittedAt: late, isLate: true }
+      )
+    ).toBe(false);
   });
 });

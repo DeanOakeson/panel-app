@@ -71,3 +71,20 @@ export function readFirstSubmission(
         : isLateForStudent(submittedAt, classDueDate),
   };
 }
+
+/**
+ * Returns whether a first-submission record tells the professor something the
+ * current attempt's own time and Late badge do not: an earlier attempt, or a
+ * lateness that differs from the one shown for the same attempt.
+ */
+export function differsFromCurrentAttempt(
+  first: { firstSubmittedAt: string | null; firstSubmissionLate: boolean | null },
+  current: { submittedAt: string; isLate?: boolean }
+): boolean {
+  if (!first.firstSubmittedAt) return false;
+
+  return (
+    first.firstSubmittedAt !== current.submittedAt ||
+    first.firstSubmissionLate !== (current.isLate === true)
+  );
+}
