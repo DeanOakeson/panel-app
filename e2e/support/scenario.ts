@@ -217,6 +217,33 @@ export async function gradeMissing(
   );
 }
 
+/** The fields of a submission exception, with dates as YYYY-MM-DD. */
+export type ExceptionFields = {
+  dueDate: string;
+  lateUntil?: string | null;
+  allowResubmit?: boolean;
+  reason?: string;
+};
+
+/**
+ * Grants a student a submission exception on an assignment as the professor,
+ * or replaces the one they have.
+ */
+export async function grantException(
+  professor: Person,
+  courseId: string,
+  assignmentId: string,
+  student: Person,
+  exception: ExceptionFields
+) {
+  await api(
+    "PUT",
+    `/api/classes/${courseId}/assignments/${assignmentId}/exceptions/${student.uid}`,
+    professor.token,
+    exception
+  );
+}
+
 // #endregion
 
 /**
