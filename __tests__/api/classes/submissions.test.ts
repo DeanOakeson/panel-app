@@ -704,6 +704,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         exception: null,
         firstSubmittedAt: null,
         firstSubmissionLate: null,
+        attemptCount: 0,
       });
     });
 
@@ -723,6 +724,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         exception: null,
         firstSubmittedAt: fileSubmission(uid).submittedAt,
         firstSubmissionLate: false,
+        attemptCount: 1,
       });
     });
 
@@ -785,6 +787,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         exception: null,
         firstSubmittedAt: null,
         firstSubmissionLate: null,
+        attemptCount: 0,
       });
     });
 
@@ -824,6 +827,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         exception: null,
         firstSubmittedAt: fileSubmission(uid).submittedAt,
         firstSubmissionLate: false,
+        attemptCount: 1,
       });
     });
 
