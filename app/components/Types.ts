@@ -62,6 +62,18 @@ export type Submission = {
     fileUrl: string | null;
 };
 
+/**
+ * When a student first submitted an assignment and whether that attempt was
+ * late. Stored on the submission doc and never changed by a resubmit, so it
+ * outlives the attempt once the history drops it.
+ */
+export type FirstSubmission = {
+    /** ISO 8601 string of the student's first attempt. */
+    firstSubmittedAt: string;
+    /** Whether the first attempt was late. */
+    firstSubmissionLate: boolean;
+};
+
 /** A missing-work grade, one with no submittedAt, as the roster and the student see it. */
 export type MissingGradeSummary = {
     score: number;
@@ -135,7 +147,13 @@ export type MissingStudent = ListedStudent & { gradingStatus: MissingStatus };
 
 /** A student on the professor's list with their submission and grade. */
 export type SubmittedStudent = ListedStudent &
-    Submission & { gradingStatus: SubmittedStatus };
+    Submission & {
+        gradingStatus: SubmittedStatus;
+        /** ISO 8601 string of the first attempt. Null when the stored doc holds no valid attempt. */
+        firstSubmittedAt: string | null;
+        /** Whether the first attempt was late. Null when the stored doc holds no valid attempt. */
+        firstSubmissionLate: boolean | null;
+    };
 
 /** One row of a professor's list: every enrolled student, submitted or not. */
 export type RosterStudent = MissingStudent | SubmittedStudent;

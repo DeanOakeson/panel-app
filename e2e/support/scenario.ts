@@ -163,6 +163,18 @@ export async function submit(student: Person, courseId: string, assignmentId: st
   });
 }
 
+/** Uploads each file in turn as a new attempt by the student, oldest first. */
+export async function submitAttempts(
+  student: Person,
+  courseId: string,
+  assignmentId: string,
+  fileNames: string[]
+) {
+  for (const fileName of fileNames) {
+    await submit(student, courseId, assignmentId, fileName);
+  }
+}
+
 /** Grades a student's current submission as the professor. */
 export async function grade(
   professor: Person,

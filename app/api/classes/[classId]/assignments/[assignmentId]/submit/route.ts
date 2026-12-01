@@ -4,6 +4,10 @@ import type { DocumentData } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebaseAdmin";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEffectiveClosesAt } from "@/lib/assignmentDeadline";
+import {
+  hasStoredFirstSubmission,
+  readFirstSubmission,
+} from "@/lib/firstSubmission";
 import { loadEnrolledStudentIds } from "@/lib/classRoster";
 import { countAttempts, resubmissionBlockedReason } from "@/lib/resubmission";
 import {
@@ -344,6 +348,22 @@ function submissionGradeFields(
   };
 }
 
+/**
+ * Returns a submission doc's first-submission fields for a response, stored
+ * or derived from its attempts, or nulls when it holds no attempt.
+ */
+function firstSubmissionFields(
+  submission: DocumentData | undefined,
+  dueDate: unknown,
+) {
+  const first = readFirstSubmission(submission, dueDate);
+
+  return {
+    firstSubmittedAt: first?.firstSubmittedAt ?? null,
+    firstSubmissionLate: first?.firstSubmissionLate ?? null,
+  };
+}
+
 export async function POST(request: NextRequest, { params }: RouteContext) {
   let uploadedFilePath: string | null = null;
   let submissionSaved = false;
@@ -571,6 +591,15 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         ),
       };
 
+      // Read from the doc before its history rotates, and written only when
+      // the doc does not hold it yet, so a resubmit never changes it
+      const firstSubmission = hasStoredFirstSubmission(existing)
+        ? null
+        : (readFirstSubmission(existing, currentAssignment.dueDate) ?? {
+          firstSubmittedAt: submittedAt,
+          firstSubmissionLate: newSubmission.isLate,
+        });
+
       const history = Array.isArray(existing?.submissionHistory)
         ? existing.submissionHistory.filter(
           (entry: DocumentData) => typeof entry?.filePath === "string",
@@ -611,6 +640,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         submissionRef,
         {
           ...newSubmission,
+          ...firstSubmission,
           submissionHistory: history,
           // Every submission counts, even after older files are rotated out.
           attemptCount: countAttempts(existing) + 1,
@@ -934,6 +964,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
             lateness: describeLateness(submission, submission, dueDate),
             status: submission.status || "submitted",
             ...submissionGradeFields(submission, grade),
+            ...firstSubmissionFields(submission, dueDate),
             fileUrl: error ? null : data.signedUrl,
           };
         }),
@@ -983,6 +1014,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
         submissions: [],
         missingGrade,
         exception,
+        ...firstSubmissionFields(undefined, dueDate),
         attemptCount: 0,
       });
     }
@@ -1034,6 +1066,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       submissions,
       missingGrade,
       exception,
+      ...firstSubmissionFields(submission, dueDate),
       attemptCount: countAttempts(submission),
     });
   } catch (error) {

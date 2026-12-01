@@ -9,6 +9,7 @@ import {
   hasClosed,
 } from "@/lib/assignmentDeadline";
 import { getFirebaseAuth } from "@/lib/firebaseClient";
+import { differsFromCurrentAttempt } from "@/lib/firstSubmission";
 import {
   countGradingStatuses,
   describeToGradeDetail,
@@ -619,6 +620,15 @@ function SubmissionCard({
           isLate={student.isLate}
           canExcuse={canGrade}
         />
+
+        {student.firstSubmittedAt &&
+          differsFromCurrentAttempt(student, student) && (
+            <p className="text-sm text-gray-500 dark:text-zinc-400">
+              {`First submitted ${formatTimestamp(student.firstSubmittedAt)}, ${
+                student.firstSubmissionLate ? "late" : "on time"
+              }`}
+            </p>
+          )}
       </div>
 
       <div className="mt-3">

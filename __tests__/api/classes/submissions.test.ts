@@ -86,6 +86,20 @@ function submissionResponse(studentUid: string, submittedAt?: string) {
   };
 }
 
+/**
+ * Returns a professor's row for `fileSubmission(studentUid)`, whose first
+ * submission is derived from its only attempt.
+ */
+function rosterResponse(studentUid: string, submittedAt?: string) {
+  const submission = submissionResponse(studentUid, submittedAt);
+
+  return {
+    ...submission,
+    firstSubmittedAt: submission.submittedAt,
+    firstSubmissionLate: false,
+  };
+}
+
 /** Returns what a student sees for their own `fileSubmission`, which has no lateness summary. */
 function ownSubmissionResponse(studentUid: string, submittedAt?: string) {
   const { lateness: _lateness, ...own } = submissionResponse(studentUid, submittedAt);
@@ -320,7 +334,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).students).toEqual([
         {
-          ...submissionResponse("zoe"),
+          ...rosterResponse("zoe"),
           studentName: "Zoe Zhang",
           studentEmail: "zoe@example.com",
           gradingStatus: "needs-grading",
@@ -427,7 +441,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).students).toEqual([
         {
-          ...submissionResponse("ada", "2026-10-31T09:00:00.000Z"),
+          ...rosterResponse("ada", "2026-10-31T09:00:00.000Z"),
           studentName: "Ada Lovelace",
           studentEmail: "ada@example.com",
           gradingStatus: "needs-grading",
@@ -435,7 +449,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
           exception: null,
         },
         {
-          ...submissionResponse("zoe", "2026-10-30T09:00:00.000Z"),
+          ...rosterResponse("zoe", "2026-10-30T09:00:00.000Z"),
           studentName: "Zoe Zhang",
           studentEmail: "zoe@example.com",
           gradingStatus: "needs-grading",
@@ -456,7 +470,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).students).toEqual([
         {
-          ...submissionResponse("ada"),
+          ...rosterResponse("ada"),
           studentName: "Ada Lovelace",
           studentEmail: "ada@example.com",
           gradingStatus: "needs-grading",
@@ -464,7 +478,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
           exception: null,
         },
         {
-          ...submissionResponse("zoe"),
+          ...rosterResponse("zoe"),
           studentName: "Zoe Zhang",
           studentEmail: "zoe@example.com",
           gradingStatus: "needs-grading",
@@ -472,7 +486,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
           exception: null,
         },
         {
-          ...submissionResponse("abe"),
+          ...rosterResponse("abe"),
           studentName: null,
           studentEmail: null,
           gradingStatus: "needs-grading",
@@ -480,7 +494,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
           exception: null,
         },
         {
-          ...submissionResponse("ghost"),
+          ...rosterResponse("ghost"),
           studentName: null,
           studentEmail: null,
           gradingStatus: "needs-grading",
@@ -621,7 +635,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).students).toEqual([
         {
-          ...submissionResponse("ada"),
+          ...rosterResponse("ada"),
           studentName: "Ada Lovelace",
           studentEmail: "ada@example.com",
           gradingStatus: "submitted-after-missing",
@@ -650,7 +664,7 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).students).toEqual([
         {
-          ...submissionResponse("ada"),
+          ...rosterResponse("ada"),
           studentName: "Ada Lovelace",
           studentEmail: "ada@example.com",
           gradingStatus: "graded",
@@ -705,6 +719,8 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         submissions: [],
         missingGrade: null,
         exception: null,
+        firstSubmittedAt: null,
+        firstSubmissionLate: null,
         attemptCount: 0,
       });
     });
@@ -723,6 +739,8 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         submissions: [ownSubmissionResponse(uid)],
         missingGrade: null,
         exception: null,
+        firstSubmittedAt: fileSubmission(uid).submittedAt,
+        firstSubmissionLate: false,
         attemptCount: 1,
       });
     });
@@ -784,6 +802,8 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
           updatedAt: null,
         },
         exception: null,
+        firstSubmittedAt: null,
+        firstSubmissionLate: null,
         attemptCount: 0,
       });
     });
@@ -822,6 +842,8 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
           updatedAt: null,
         },
         exception: null,
+        firstSubmittedAt: fileSubmission(uid).submittedAt,
+        firstSubmissionLate: false,
         attemptCount: 1,
       });
     });
@@ -849,5 +871,84 @@ describe("GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
         resubmittedAfterGrading: true,
       });
     });
+  });
+});
+
+describe("the first-submission record in GET /api/classes/[classId]/assignments/[assignmentId]/submit", () => {
+  /** Stores a student's submission doc with three attempts and, optionally, a stored record. */
+  async function storeResubmitted(uid: string, record: Record<string, unknown> = {}) {
+    const attempts = [
+      { ...fileSubmission(uid, "2026-10-29T12:00:00.000Z"), isLate: false },
+      { ...fileSubmission(uid, "2026-10-30T12:00:00.000Z"), isLate: false },
+      { ...fileSubmission(uid, "2026-10-31T12:00:00.000Z"), isLate: false },
+    ];
+
+    await assignmentDoc()
+      .collection("submissions")
+      .doc(uid)
+      .set({ ...attempts[2], submissionHistory: attempts, ...record });
+  }
+
+  // A first attempt that has since been rotated out of the history
+  const stored = {
+    firstSubmittedAt: "2026-10-28T12:00:00.000Z",
+    firstSubmissionLate: true,
+  };
+
+  it("gives the professor the stored record of an attempt that left the history", async () => {
+    const { uid } = await createEnrolledStudent();
+    await storeResubmitted(uid, stored);
+
+    const res = await getSubmissions(ownerToken);
+
+    expect(rowFor((await res.json()).students, uid)).toMatchObject({
+      submittedAt: "2026-10-31T12:00:00.000Z",
+      ...stored,
+    });
+  });
+
+  it("gives the student their stored record", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await storeResubmitted(uid, stored);
+
+    const res = await getSubmissions(idToken);
+
+    expect(await res.json()).toMatchObject(stored);
+  });
+
+  it("derives the record from the oldest history entry for an older doc", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await storeResubmitted(uid);
+    const derived = { firstSubmittedAt: "2026-10-29T12:00:00.000Z", firstSubmissionLate: false };
+
+    const roster = await getSubmissions(ownerToken);
+    const own = await getSubmissions(idToken);
+
+    expect(rowFor((await roster.json()).students, uid)).toMatchObject(derived);
+    expect(await own.json()).toMatchObject(derived);
+    expect(
+      (await assignmentDoc().collection("submissions").doc(uid).get()).data()
+    ).not.toHaveProperty("firstSubmittedAt");
+  });
+
+  it("measures a derived attempt with no stored isLate against the class due date", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await assignmentDoc().update({ dueDate: "2026-10-29" });
+    await addSubmission(uid, null, "2026-10-30T12:00:00.000Z");
+    const derived = { firstSubmittedAt: "2026-10-30T12:00:00.000Z", firstSubmissionLate: true };
+
+    const roster = await getSubmissions(ownerToken);
+    const own = await getSubmissions(idToken);
+
+    expect(rowFor((await roster.json()).students, uid)).toMatchObject(derived);
+    expect(await own.json()).toMatchObject(derived);
+  });
+
+  it("leaves the record off a professor's row for a student without a submission", async () => {
+    const { uid } = await createEnrolledStudent();
+
+    const res = await getSubmissions(ownerToken);
+
+    expect(rowFor((await res.json()).students, uid)).not.toHaveProperty("firstSubmittedAt");
   });
 });

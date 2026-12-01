@@ -216,3 +216,24 @@ Running it again adds only what is missing. `LOAD_TEST_SKIP_SEED=1 npm run test:
 The load test's servers use ports 3000, 4000, 8080, 9099 and 54321, the same as `npm test` and `npm run test:e2e`. Stop them before running those.
 
 To test a deployed app, see the comment at the top of the script. It covers the environment variables and the production guard.
+
+---
+
+## Backfilling first submissions
+
+Each submission doc stores `firstSubmittedAt` and `firstSubmissionLate`, which record the student's first attempt. A resubmit never changes them. Docs saved before these fields existed lack them.
+
+`POST /api/admin/backfill/first-submissions` fills them in:
+
+* It reads every submission doc and writes the two fields where they are missing.
+* It takes them from the oldest attempt in `submissionHistory`, or from the doc's own attempt when there is no history.
+* An attempt without a stored `isLate` is measured against the assignment's due date.
+* It never changes a doc that already has the fields, so it is safe to run again.
+
+Only an admin can call it. Send an admin's Firebase ID token:
+
+```bash
+curl -X POST -H "Authorization: Bearer $ADMIN_ID_TOKEN" https://panel-app-tawny.vercel.app/api/admin/backfill/first-submissions
+```
+
+It returns counts, for example `{ "scanned": 120, "updated": 37, "alreadySet": 83, "skipped": 0 }`. `skipped` counts docs with no attempt and docs whose assignment no longer exists.

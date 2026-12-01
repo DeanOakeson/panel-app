@@ -5,6 +5,7 @@ import {
   POST,
 } from "@/app/api/classes/[classId]/assignments/[assignmentId]/submit/route";
 import { POST as postGrade } from "@/app/api/classes/[classId]/assignments/[assignmentId]/submissions/[studentId]/grade/route";
+import { POST as backfillFirstSubmissions } from "@/app/api/admin/backfill/first-submissions/route";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { clearEmulators, createSignedInUser } from "../../helpers/emulators";
 
@@ -486,4 +487,212 @@ describe("POST /api/classes/[classId]/assignments/[assignmentId]/submit", () => 
     );
   });
 
+});
+
+describe("the first-submission record", () => {
+  /** Returns the student's stored submission doc. */
+  async function stored(uid: string) {
+    return (await submissionDoc(uid).get()).data()!;
+  }
+
+  /** Stores a submission from before the record existed, with the given attempts. */
+  function storeOlderDoc(uid: string, fields: Record<string, unknown>) {
+    return submissionDoc(uid).set({ studentId: uid, status: "submitted", ...fields });
+  }
+
+  /** Returns a stored attempt for a file submitted at `submittedAt`. */
+  function attempt(uid: string, name: string, submittedAt: string, isLate?: boolean) {
+    return {
+      studentId: uid,
+      filePath: `${classId}/${assignmentId}/${uid}/${name}`,
+      fileName: name,
+      fileType: "application/pdf",
+      fileSize: 2048,
+      submittedAt,
+      status: "submitted",
+      ...(isLate === undefined ? {} : { isLate }),
+    };
+  }
+
+  it("is set from the first submit, on time", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+
+    const res = await postSubmission(pdf(), idToken);
+
+    expect(res.status).toBe(201);
+    const doc = await stored(uid);
+    expect(doc.firstSubmittedAt).toBe(doc.submittedAt);
+    expect(doc.firstSubmissionLate).toBe(false);
+  });
+
+  it("is set from the first submit, late inside the late-until window", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await assignmentDoc().update({ dueDate: "2020-01-01", lateUntil: "2099-12-31" });
+
+    await postSubmission(pdf(), idToken);
+
+    const doc = await stored(uid);
+    expect(doc.firstSubmittedAt).toBe(doc.submittedAt);
+    expect(doc.firstSubmissionLate).toBe(true);
+  });
+
+  it("is not changed by a late resubmit after an on-time first submit", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await postSubmission(pdf("first.pdf"), idToken);
+    const first = await stored(uid);
+    await assignmentDoc().update({ dueDate: "2020-01-01", lateUntil: "2099-12-31" });
+
+    await postSubmission(pdf("second.pdf"), idToken);
+
+    const doc = await stored(uid);
+    expect(doc).toMatchObject({ fileName: "second.pdf", isLate: true });
+    expect(doc.firstSubmittedAt).toBe(first.submittedAt);
+    expect(doc.firstSubmissionLate).toBe(false);
+  });
+
+  it("is not changed by an on-time resubmit after a late first submit", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await assignmentDoc().update({ dueDate: "2020-01-01", lateUntil: "2099-12-31" });
+    await postSubmission(pdf("first.pdf"), idToken);
+    const first = await stored(uid);
+    await assignmentDoc().update({ dueDate: "2099-12-31", lateUntil: null });
+
+    await postSubmission(pdf("second.pdf"), idToken);
+
+    const doc = await stored(uid);
+    expect(doc).toMatchObject({ fileName: "second.pdf", isLate: false });
+    expect(doc.firstSubmittedAt).toBe(first.submittedAt);
+    expect(doc.firstSubmissionLate).toBe(true);
+  });
+
+  it("outlives the first attempt once five submits rotate it and its file out", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await assignmentDoc().update({ dueDate: "2020-01-01", lateUntil: "2099-12-31" });
+    await postSubmission(pdf("first.pdf"), idToken);
+    const first = await stored(uid);
+    await assignmentDoc().update({ dueDate: "2099-12-31", lateUntil: null });
+
+    for (const name of ["second.pdf", "third.pdf", "fourth.pdf", "fifth.pdf"]) {
+      expect((await postSubmission(pdf(name), idToken)).status).toBe(201);
+    }
+
+    const doc = await stored(uid);
+    expect(doc.submissionHistory.map((entry: { fileName: string }) => entry.fileName)).toEqual([
+      "third.pdf",
+      "fourth.pdf",
+      "fifth.pdf",
+    ]);
+    expect(storage.remove).toHaveBeenCalledWith([first.filePath]);
+    expect(doc.firstSubmittedAt).toBe(first.submittedAt);
+    expect(doc.firstSubmissionLate).toBe(true);
+  });
+
+  it("keeps a durable cleanup task when removing a rotated file fails", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const name of ["first.pdf", "second.pdf", "third.pdf"]) {
+      await postSubmission(pdf(name), idToken);
+    }
+    const first = await stored(uid);
+    storage.remove.mockResolvedValue({ data: null, error: new Error("Storage is down") });
+
+    const res = await postSubmission(pdf("fourth.pdf"), idToken);
+
+    expect(res.status).toBe(201);
+    const tasks = await getAdminDb().collection("storageCleanupTasks").get();
+    expect(tasks.docs.map((task) => task.data())).toEqual([
+      expect.objectContaining({
+        userId: uid,
+        status: "failed",
+        filePaths: [first.submissionHistory[0].filePath],
+      }),
+    ]);
+    const doc = await stored(uid);
+    expect(doc.firstSubmittedAt).toBe(first.firstSubmittedAt);
+    expect(doc.firstSubmissionLate).toBe(false);
+  });
+
+  it("is never rewritten from the attempts once it is stored", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    await storeOlderDoc(uid, {
+      ...attempt(uid, "kept.pdf", "2026-01-10T12:00:00.000Z", false),
+      firstSubmittedAt: "2025-12-01T12:00:00.000Z",
+      firstSubmissionLate: true,
+      submissionHistory: [attempt(uid, "kept.pdf", "2026-01-10T12:00:00.000Z", false)],
+    });
+
+    await postSubmission(pdf("again.pdf"), idToken);
+
+    expect(await stored(uid)).toMatchObject({
+      fileName: "again.pdf",
+      firstSubmittedAt: "2025-12-01T12:00:00.000Z",
+      firstSubmissionLate: true,
+    });
+  });
+
+  it("is derived from the oldest history entry of an older doc on its next submit", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    const oldest = attempt(uid, "a.pdf", "2026-01-05T12:00:00.000Z", true);
+    const newest = attempt(uid, "c.pdf", "2026-01-07T12:00:00.000Z", false);
+    await storeOlderDoc(uid, {
+      ...newest,
+      submissionHistory: [oldest, attempt(uid, "b.pdf", "2026-01-06T12:00:00.000Z", false), newest],
+    });
+
+    await postSubmission(pdf("d.pdf"), idToken);
+
+    const doc = await stored(uid);
+    expect(doc.submissionHistory.map((entry: { fileName: string }) => entry.fileName)).toEqual([
+      "b.pdf",
+      "c.pdf",
+      "d.pdf",
+    ]);
+    expect(doc.firstSubmittedAt).toBe(oldest.submittedAt);
+    expect(doc.firstSubmissionLate).toBe(true);
+  });
+
+  it("is derived from the top-level attempt of an older doc with no history", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    // No stored isLate, so it is measured against the class due date
+    await assignmentDoc().update({ dueDate: "2026-01-01", lateUntil: "2099-12-31" });
+    await storeOlderDoc(uid, attempt(uid, "only.pdf", "2026-01-05T12:00:00.000Z"));
+
+    await postSubmission(pdf("next.pdf"), idToken);
+
+    expect(await stored(uid)).toMatchObject({
+      firstSubmittedAt: "2026-01-05T12:00:00.000Z",
+      firstSubmissionLate: true,
+    });
+  });
+
+  it("is derived the same way through the backfill, and a later submit keeps it", async () => {
+    const { uid, idToken } = await createEnrolledStudent();
+    const admin = await createSignedInUser("admin@example.com", "admin");
+    const oldest = attempt(uid, "a.pdf", "2026-01-05T12:00:00.000Z", true);
+    await storeOlderDoc(uid, {
+      ...attempt(uid, "b.pdf", "2026-01-06T12:00:00.000Z", false),
+      submissionHistory: [oldest, attempt(uid, "b.pdf", "2026-01-06T12:00:00.000Z", false)],
+    });
+
+    const backfilled = await backfillFirstSubmissions(
+      new NextRequest("http://localhost/api/admin/backfill/first-submissions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${admin.idToken}` },
+      }),
+    );
+    expect(await backfilled.json()).toMatchObject({ updated: 1 });
+    expect(await stored(uid)).toMatchObject({
+      firstSubmittedAt: oldest.submittedAt,
+      firstSubmissionLate: true,
+    });
+
+    await postSubmission(pdf("c.pdf"), idToken);
+    await postSubmission(pdf("d.pdf"), idToken);
+
+    expect(await stored(uid)).toMatchObject({
+      fileName: "d.pdf",
+      firstSubmittedAt: oldest.submittedAt,
+      firstSubmissionLate: true,
+    });
+  });
 });
