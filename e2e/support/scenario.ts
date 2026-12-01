@@ -18,6 +18,8 @@ export type SeededAssignment = {
 };
 
 export type Scenario = {
+  /** Jordan Hayes, the one admin account. */
+  admin: Person;
   professor: Person;
   /** Ava, Ben and Cara submitted the closed assignment. Dev submitted nothing. */
   students: Record<"ava" | "ben" | "cara" | "dev", Person>;
@@ -35,6 +37,15 @@ export const CARA_SCORE = 90;
 export const CARA_FEEDBACK = "Clear requirements. Add acceptance criteria to FR-3.";
 export const BEN_SCORE = 82;
 export const BEN_FEEDBACK = "Good start. FR-2 describes the UI rather than behaviour.";
+
+/** The seeded course, as an admin created it. */
+export const COURSE = {
+  name: "Software Engineering",
+  courseCode: "CS 3450",
+  year: 2026,
+  term: "Fall",
+  section: "001",
+};
 
 const PEOPLE = {
   admin: { name: "Jordan Hayes", email: "jordan.hayes@admin.example.edu" },
@@ -119,13 +130,26 @@ export async function createAccount(person: { name: string; email: string }, rol
   return { ...person, uid: account.localId, token: account.idToken };
 }
 
-/** Makes a student an admin with a direct emulator write, since no endpoint creates the first admin. */
-async function promoteToAdmin(uid: string) {
+/**
+ * Writes fields onto a users/{uid} profile directly in the emulator, past the
+ * app and its rules. `fields` uses the Firestore REST encoding, such as
+ * `{ role: { stringValue: "admin" } }`.
+ */
+export async function writeUserFields(uid: string, fields: Record<string, unknown>) {
+  const mask = Object.keys(fields)
+    .map((field) => `updateMask.fieldPaths=${encodeURIComponent(field)}`)
+    .join("&");
+
   await request(
     "PATCH",
-    `http://${FIRESTORE_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}?updateMask.fieldPaths=role`,
-    { token: "owner", json: { fields: { role: { stringValue: "admin" } } } }
+    `http://${FIRESTORE_HOST}/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${uid}?${mask}`,
+    { token: "owner", json: { fields } }
   );
+}
+
+/** Makes a student an admin with a direct emulator write, since no endpoint creates the first admin. */
+async function promoteToAdmin(uid: string) {
+  await writeUserFields(uid, { role: { stringValue: "admin" } });
 }
 
 /** Uploads a one-page PDF as a student's submission. */
@@ -241,11 +265,7 @@ export async function seedScenario(): Promise<Scenario> {
   await api("PATCH", "/api/users", admin.token, { uid: professor.uid, action: "approve" });
 
   const { class: course } = await api<{ class: { id: string } }>("POST", "/api/classes", admin.token, {
-    name: "Software Engineering",
-    courseCode: "CS 3450",
-    year: 2026,
-    term: "Fall",
-    section: "001",
+    ...COURSE,
     professorId: professor.uid,
   });
   await Promise.all(
@@ -272,6 +292,7 @@ export async function seedScenario(): Promise<Scenario> {
   await setDueDate(professor, course.id, closed.id, -7);
 
   return {
+    admin,
     professor,
     students,
     course: { id: course.id, assignmentsPath: `/classes/${course.id}/assignments` },
