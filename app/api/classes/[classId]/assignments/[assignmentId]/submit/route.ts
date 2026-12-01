@@ -11,6 +11,11 @@ import {
 import { loadEnrolledStudentIds } from "@/lib/classRoster";
 import { countAttempts, resubmissionBlockedReason } from "@/lib/resubmission";
 import {
+  describeLateness,
+  firstSubmissionFieldsToStore,
+  readInstructionsRevision,
+} from "@/lib/lateness";
+import {
   getGradingStatus,
   gradingStatusRank,
   isMissingWorkGrade,
@@ -111,6 +116,28 @@ function exceptionAllowsResubmit(
   exception: DocumentData | undefined,
 ): boolean {
   return byException && exception?.allowResubmit === true;
+}
+
+/**
+ * Returns the due date a submission's lateness is measured against, as
+ * isLateForStudent measures it: the exception's when only the exception let
+ * the submission in, the later of the two when the student has an exception
+ * the class rules didn't need, and the class's otherwise. Null without one.
+ */
+function dueDateMeasuredAgainst(
+  classDueDate: unknown,
+  exception: DocumentData | undefined,
+  byException: boolean,
+): string | null {
+  const classDue = typeof classDueDate === "string" ? classDueDate : null;
+  const exceptionDue =
+    typeof exception?.dueDate === "string" ? exception.dueDate : null;
+
+  if (!exceptionDue) return classDue;
+  if (byException || !classDue) return exceptionDue;
+
+  // YYYY-MM-DD dates sort as text
+  return exceptionDue > classDue ? exceptionDue : classDue;
 }
 
 /**
@@ -552,6 +579,16 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
           currentException,
           byException,
         ),
+        // PANEL-115: the instructions this version answered, and the due
+        // date its lateness was measured against
+        instructionsRevision: readInstructionsRevision(
+          currentAssignment.instructionsRevision,
+        ),
+        dueDateAtSubmit: dueDateMeasuredAgainst(
+          currentAssignment.dueDate,
+          currentException,
+          byException,
+        ),
       };
 
       // Read from the doc before its history rotates, and written only when
@@ -607,6 +644,14 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
           submissionHistory: history,
           // Every submission counts, even after older files are rotated out.
           attemptCount: countAttempts(existing) + 1,
+          // PANEL-115: the first submission's time, lateness and the
+          // instructions it answered, written once and never overwritten, so
+          // they outlive the history's rotation
+          ...firstSubmissionFieldsToStore(
+            existing,
+            newSubmission,
+            currentAssignment.dueDate,
+          ),
         },
         { merge: true },
       );
@@ -914,6 +959,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
               typeof submission.isLate === "boolean"
                 ? submission.isLate
                 : getIsLate(submission.submittedAt, dueDate),
+            // PANEL-115: whether the lateness is excused or answered updated
+            // instructions, and so whether a late penalty applies
+            lateness: describeLateness(submission, submission, dueDate),
             status: submission.status || "submitted",
             ...submissionGradeFields(submission, grade),
             ...firstSubmissionFields(submission, dueDate),

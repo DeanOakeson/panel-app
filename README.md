@@ -130,6 +130,16 @@ The end-to-end tests in `e2e/` drive the real app in Chromium with [Playwright](
 * grading a submission
 * editing a saved grade, and what the student then sees
 
+The `e2e/admin-*.spec.ts` files cover the admin console:
+
+* who may open the admin pages
+* the admin panel's counts and course table
+* creating, editing and deleting users
+* approving and rejecting professor sign-ups
+* creating, editing and deleting courses, and changing their rosters
+* opening and closing enrollment, and deciding enrollment requests
+* the student directory and the course list
+
 ### Prerequisites
 
 * Java 21 or newer, for the emulators
@@ -167,7 +177,7 @@ A failed test keeps a screenshot and a trace in `test-results/`. Open the trace 
 ### How it differs from `npm test`
 
 * `npm test` runs Vitest. It calls API route handlers and library functions directly, with no server and no browser.
-* `npm run test:e2e` runs the whole app in a browser, so it also covers pages, components and sign-in. A full run takes about half a minute.
+* `npm run test:e2e` runs the whole app in a browser, so it also covers pages, components and sign-in. A full run takes about four minutes.
 
 ### In CI
 

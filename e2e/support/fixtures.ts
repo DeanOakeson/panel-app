@@ -6,11 +6,11 @@ type Fixtures = {
   /** A freshly reset and seeded course, made before each test that asks for it. */
   scenario: Scenario;
   /** Opens a separate browser session signed in as someone else, such as a student. */
-  pageAs: (person: Person) => Promise<Page>;
+  pageAs: (person: Pick<Person, "email">) => Promise<Page>;
 };
 
 /** Signs in through the real /login page and waits to land on the person's home page. */
-export async function signIn(page: Page, person: Person) {
+export async function signIn(page: Page, person: Pick<Person, "email">) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(person.email);
   await page.getByLabel("Password").fill(PASSWORD);
