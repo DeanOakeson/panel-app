@@ -187,11 +187,15 @@ export async function grade(
   });
 }
 
-/** Returns a calendar date in Mountain Time, `days` from today, as YYYY-MM-DD. */
+/**
+ * Returns a calendar date in Mountain Time, `days` from today, as YYYY-MM-DD.
+ * Counts whole calendar days, so a 23- or 25-hour day does not shift it.
+ */
 export function dateFromToday(days: number) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(
-    new Date(Date.now() + days * 24 * 60 * 60 * 1000)
-  );
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver" }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 /**
@@ -238,6 +242,33 @@ export async function gradeMissing(
     `/api/classes/${courseId}/assignments/${assignmentId}/missing-grades/${student.uid}`,
     professor.token,
     { feedback }
+  );
+}
+
+/** The fields of a submission exception, with dates as YYYY-MM-DD. */
+export type ExceptionFields = {
+  dueDate: string;
+  lateUntil?: string | null;
+  allowResubmit?: boolean;
+  reason?: string;
+};
+
+/**
+ * Grants a student a submission exception on an assignment as the professor,
+ * or replaces the one they have.
+ */
+export async function grantException(
+  professor: Person,
+  courseId: string,
+  assignmentId: string,
+  student: Person,
+  exception: ExceptionFields
+) {
+  await api(
+    "PUT",
+    `/api/classes/${courseId}/assignments/${assignmentId}/exceptions/${student.uid}`,
+    professor.token,
+    exception
   );
 }
 

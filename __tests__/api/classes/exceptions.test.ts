@@ -389,6 +389,39 @@ describe("PUT /api/classes/[classId]/assignments/[assignmentId]/exceptions/[stud
   });
 });
 
+describe("changing an existing exception through PUT", () => {
+  beforeEach(async () => {
+    const res = await grant({ dueDate: futureDate, reason: "Original" });
+
+    expect(res.status).toBe(201);
+  });
+
+  it.each([
+    { label: "a signed-out caller", status: 401, token: () => "" },
+    { label: "the student", status: 403, token: () => studentToken },
+    { label: "another student", status: 403, token: () => otherToken },
+  ])("returns $status for $label and changes nothing", async ({ status, token }) => {
+    const before = (await exceptionDoc(studentUid).get()).data();
+    expect(before?.reason).toBe("Original");
+
+    const res = await grant({ dueDate: "2099-06-01", allowResubmit: true, reason: "Changed" }, token());
+
+    expect(res.status).toBe(status);
+    expect((await exceptionDoc(studentUid).get()).data()).toEqual(before);
+  });
+
+  it("returns 403 for a professor who does not teach the class and changes nothing", async () => {
+    const { idToken } = await createSignedInUser("other@example.com", "professor");
+    const before = (await exceptionDoc(studentUid).get()).data();
+    expect(before?.reason).toBe("Original");
+
+    const res = await grant({ dueDate: "2099-06-01", reason: "Changed" }, idToken);
+
+    expect(res.status).toBe(403);
+    expect((await exceptionDoc(studentUid).get()).data()).toEqual(before);
+  });
+});
+
 describe("DELETE /api/classes/[classId]/assignments/[assignmentId]/exceptions/[studentId]", () => {
   beforeEach(async () => {
     await grant({ dueDate: futureDate });
