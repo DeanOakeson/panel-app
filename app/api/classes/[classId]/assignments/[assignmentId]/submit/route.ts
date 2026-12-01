@@ -6,7 +6,11 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { getEffectiveClosesAt } from "@/lib/assignmentDeadline";
 import { loadEnrolledStudentIds } from "@/lib/classRoster";
 import { countAttempts, resubmissionBlockedReason } from "@/lib/resubmission";
-import { describeLateness, readInstructionsRevision } from "@/lib/lateness";
+import {
+  describeLateness,
+  firstSubmissionFieldsToStore,
+  readInstructionsRevision,
+} from "@/lib/lateness";
 import {
   getGradingStatus,
   gradingStatusRank,
@@ -610,6 +614,14 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
           submissionHistory: history,
           // Every submission counts, even after older files are rotated out.
           attemptCount: countAttempts(existing) + 1,
+          // PANEL-115: the first submission's time, lateness and the
+          // instructions it answered, written once and never overwritten, so
+          // they outlive the history's rotation
+          ...firstSubmissionFieldsToStore(
+            existing,
+            newSubmission,
+            currentAssignment.dueDate,
+          ),
         },
         { merge: true },
       );

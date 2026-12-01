@@ -213,6 +213,62 @@ describe("each submitted version records what it answered", () => {
   });
 });
 
+// PANEL-115 review: the first submission's record outlives the history,
+// which keeps only the latest three attempts.
+describe("after the first submission rotates out of the history", () => {
+  it("still applies no penalty to versions answering fixed instructions", async () => {
+    const student = await createEnrolledStudent();
+    expect((await postSubmission(student.idToken)).status).toBe(201);
+    await patch(professorToken, { description: "Write 500 words. (Fixed: the rubric link.)" });
+    await assignmentDoc().update({ dueDate: "2020-01-01", lateUntil: "2099-12-31" });
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect((await postSubmission(student.idToken)).status).toBe(201);
+    }
+
+    const saved = (await submissionDoc(student.uid).get()).data()!;
+    expect(saved.submissionHistory).toHaveLength(3);
+    expect(saved.submissionHistory.map((entry: { isLate: boolean }) => entry.isLate)).toEqual([true, true, true]);
+    expect(saved).toMatchObject({ firstSubmissionLate: false, firstInstructionsRevision: 0 });
+
+    expect((await professorRow(professorToken, student.uid)).lateness).toMatchObject({
+      late: true,
+      newerInstructions: true,
+      firstOnTime: true,
+      penalty: false,
+    });
+  });
+
+  it("keeps a late first submission on record, and never overwrites the first-submission fields", async () => {
+    const student = await createEnrolledStudent();
+    await submitLate(student.idToken, { onTimeFirst: false });
+    const first = (await submissionDoc(student.uid).get()).data()!;
+    expect(first).toMatchObject({
+      firstSubmittedAt: first.submittedAt,
+      firstSubmissionLate: true,
+      firstInstructionsRevision: 0,
+    });
+
+    await patch(professorToken, { description: "Write 500 words. (Fixed.)" });
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect((await postSubmission(student.idToken)).status).toBe(201);
+    }
+
+    const saved = (await submissionDoc(student.uid).get()).data()!;
+    expect(saved).toMatchObject({
+      firstSubmittedAt: first.submittedAt,
+      firstSubmissionLate: true,
+      firstInstructionsRevision: 0,
+    });
+    expect(saved.submissionHistory.some((entry: { submittedAt: string }) => entry.submittedAt === first.submittedAt)).toBe(false);
+    expect((await professorRow(professorToken, student.uid)).lateness).toMatchObject({
+      newerInstructions: true,
+      firstOnTime: false,
+      penalty: false,
+    });
+  });
+});
+
 describe("PUT late-excuse", () => {
   it("excuses the lateness without changing isLate or the history", async () => {
     const student = await createEnrolledStudent();

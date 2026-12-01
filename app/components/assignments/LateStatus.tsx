@@ -24,6 +24,21 @@ const penaltyBadge = "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text
 const noPenaltyBadge = "bg-gray-100 text-gray-700 dark:bg-zinc-800 dark:text-zinc-300";
 
 /**
+ * Says whether the first version was late, when the badge doesn't already:
+ * an excused or updated-instructions badge hides it, and so does plain "Late"
+ * after an earlier late version. Null when it is unknown, when this is the
+ * first version, or when the badge reads "original on time".
+ */
+function firstVersionNote(lateness: Lateness): string | null {
+  if (lateness.firstOnTime === null) return null;
+
+  const badgeSaysOnTime = lateness.firstOnTime && !lateness.excused && !lateness.newerInstructions;
+  if (badgeSaysOnTime) return null;
+
+  return lateness.firstOnTime ? "First version on time" : "First version late";
+}
+
+/**
  * Shows a submission's lateness on the professor's card (PANEL-115): a badge
  * like "Late", "Late (excused)" or "Late (updated instructions)", and for the
  * professor, a way to excuse the lateness with a reason or remove the excuse.
@@ -120,6 +135,12 @@ export default function LateStatus({
         >
           {latenessLabel(lateness)}
         </span>
+
+        {firstVersionNote(lateness) && (
+          <span className="inline-flex items-center rounded-full border border-gray-300 px-2 py-0.5 text-xs font-medium text-gray-700 dark:border-zinc-600 dark:text-zinc-300">
+            {firstVersionNote(lateness)}
+          </span>
+        )}
 
         {canExcuse && mode === "view" && !lateness.excused && (
           <button

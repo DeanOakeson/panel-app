@@ -6,6 +6,7 @@ import {
   describeLateness,
   findAttempt,
   firstSubmission,
+  firstSubmissionFieldsToStore,
   latenessLabel,
   latenessTag,
   readLateExcused,
@@ -193,5 +194,41 @@ describe("excused lateness and instruction revisions", () => {
 
     expect(firstSubmission(submission, dueDate)).toMatchObject({ late: true, instructionsRevision: 0 });
     expect(describeLateness(submission, submission, dueDate).firstOnTime).toBe(false);
+  });
+});
+
+// PANEL-115 review: the first submission is recorded once, so it outlives
+// the history's rotation.
+describe("firstSubmissionFieldsToStore", () => {
+  it("takes every field from the new attempt on a student's first submission", () => {
+    expect(
+      firstSubmissionFieldsToStore(undefined, attempt(lateTime, true, { instructionsRevision: 2 }), dueDate)
+    ).toEqual({ firstSubmittedAt: lateTime, firstSubmissionLate: true, firstInstructionsRevision: 2 });
+  });
+
+  it("takes them from the oldest attempt on record for a doc saved before they existed", () => {
+    const existing = submissionOf(attempt(onTime, false), attempt(lateTime, true, { instructionsRevision: 1 }));
+
+    expect(firstSubmissionFieldsToStore(existing, attempt(later, true), dueDate)).toEqual({
+      firstSubmittedAt: onTime,
+      firstSubmissionLate: false,
+      firstInstructionsRevision: 0,
+    });
+  });
+
+  it("never overwrites a stored field, and fills only the missing ones", () => {
+    const stored = {
+      ...submissionOf(attempt(later, true)),
+      firstSubmittedAt: onTime,
+      firstSubmissionLate: false,
+      firstInstructionsRevision: 0,
+    };
+    expect(firstSubmissionFieldsToStore(stored, attempt(later, true), dueDate)).toEqual({});
+
+    // PANEL-112 stores the time and lateness, but not the revision
+    const fromPanel112 = { ...submissionOf(attempt(later, true)), firstSubmittedAt: onTime, firstSubmissionLate: false };
+    expect(firstSubmissionFieldsToStore(fromPanel112, attempt(later, true), dueDate)).toEqual({
+      firstInstructionsRevision: 0,
+    });
   });
 });

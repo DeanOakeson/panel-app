@@ -15,8 +15,10 @@ import { isLateSubmission } from "@/lib/assignmentDeadline";
  * - `instructionsRevision` on the assignment and on each attempt (PANEL-115).
  *   Assignments and attempts saved before PANEL-115 have none and count as
  *   revision 0, the instructions as first published.
- * - `firstSubmissionLate` on the submission doc (PANEL-112), once stored.
- *   Until then, the oldest attempt still in `submissionHistory` stands in.
+ * - `firstSubmittedAt`, `firstSubmissionLate` and `firstInstructionsRevision`
+ *   on the submission doc, written once with the first submission (see
+ *   firstSubmissionFieldsToStore). Docs saved before then fall back to the
+ *   oldest attempt still in `submissionHistory`.
  */
 
 type StoredDoc = Record<string, unknown>;
@@ -122,6 +124,48 @@ export function firstSubmission(
     instructionsRevision: readInstructionsRevision(revision),
     submittedAt: typeof submittedAt === "string" ? submittedAt : null,
   };
+}
+
+/**
+ * The first-submission fields to store with a new attempt, so the record of
+ * the first submission outlives the history, which keeps only the latest few
+ * attempts. Returns only the fields the doc doesn't hold yet, so a stored one
+ * is never overwritten.
+ *
+ * For a student's first submission they come from the new attempt. A doc
+ * saved before these fields existed takes them from its oldest attempt on
+ * record. `firstSubmittedAt` and `firstSubmissionLate` match PANEL-112's.
+ */
+export function firstSubmissionFieldsToStore(
+  existing: StoredDoc | undefined,
+  newAttempt: StoredDoc,
+  dueDate: unknown
+): Record<string, string | boolean | number> {
+  const fromDoc = existing ? firstSubmission(existing, dueDate) : null;
+  const first =
+    fromDoc && fromDoc.submittedAt !== null
+      ? fromDoc
+      : {
+          submittedAt: typeof newAttempt.submittedAt === "string" ? newAttempt.submittedAt : null,
+          late: newAttempt.isLate === true,
+          instructionsRevision: readInstructionsRevision(newAttempt.instructionsRevision),
+        };
+
+  const fields: Record<string, string | boolean | number> = {};
+
+  if (typeof existing?.firstSubmittedAt !== "string" && first.submittedAt !== null) {
+    fields.firstSubmittedAt = first.submittedAt;
+  }
+
+  if (typeof existing?.firstSubmissionLate !== "boolean") {
+    fields.firstSubmissionLate = first.late;
+  }
+
+  if (typeof existing?.firstInstructionsRevision !== "number") {
+    fields.firstInstructionsRevision = first.instructionsRevision;
+  }
+
+  return fields;
 }
 
 /**

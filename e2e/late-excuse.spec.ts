@@ -93,6 +93,8 @@ test.describe("Excused lateness and instruction changes", () => {
     await page.goto(scenario.open.path);
     const ben = studentCard(page, "Ben Carter");
     await expect(lateBadge(ben, "Late (updated instructions)")).toBeVisible();
+    // The first version was late, and the professor can still see that
+    await expect(lateBadge(ben, "First version late")).toBeVisible();
     await expect(ben.getByText("This version answered updated instructions, so no late penalty applies.")).toBeVisible();
   });
 });
