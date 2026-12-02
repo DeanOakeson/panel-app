@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { requireAdmin } from "@/lib/adminGuard";
-import type { DocumentReference } from "firebase-admin/firestore";
+import { MATERIALS_BUCKET, MATERIALS_PREFIX } from "@/lib/courseMaterials";
+import { removeStorageFolder } from "@/lib/storageFolders";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 type RouteContext = { params: Promise<{ classId: string }> };
 
@@ -246,45 +248,41 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
       return NextResponse.json({ error: "Class not found" }, { status: 404 });
     }
 
-    // Wipe the class document, every student enrollment, and the
-    // subcollections that hang off the class (assignments, submissions,
-    // submission exceptions, materials) so nothing is left pointing at a
-    // deleted class.
+    // Remove the stored files first: every student's submitted files sit
+    // under {classId}/ and the course materials under materials/{classId}/.
+    // If storage fails, the records stay and the delete can be retried,
+    // rather than leaving files nothing points at.
+    const storage = getSupabaseAdmin();
+    const removedFiles =
+      (await removeStorageFolder(storage, classId)) +
+      (await removeStorageFolder(
+        storage,
+        `${MATERIALS_PREFIX}/${classId}`,
+        MATERIALS_BUCKET
+      ));
+
+    // Each student's enrollment lives under their own user doc, so it goes
+    // separately.
     const enrollmentRefs = await findEnrollmentRefs(classId);
-    const docsToDelete: DocumentReference[] = [classRef, ...enrollmentRefs];
 
-    const assignments = await classRef.collection("assignments").get();
-    for (const assignment of assignments.docs) {
-      docsToDelete.push(assignment.ref);
-      const [submissions, exceptions] = await Promise.all([
-        assignment.ref.collection("submissions").get(),
-        assignment.ref.collection("exceptions").get(),
-      ]);
-      for (const submission of submissions.docs) {
-        docsToDelete.push(submission.ref);
-      }
-      for (const exception of exceptions.docs) {
-        docsToDelete.push(exception.ref);
-      }
-    }
-
-    const materials = await classRef.collection("materials").get();
-    for (const material of materials.docs) {
-      docsToDelete.push(material.ref);
-    }
-
-    for (let i = 0; i < docsToDelete.length; i += 500) {
+    for (let i = 0; i < enrollmentRefs.length; i += 500) {
       const batch = db.batch();
-      for (const ref of docsToDelete.slice(i, i + 500)) {
+      for (const ref of enrollmentRefs.slice(i, i + 500)) {
         batch.delete(ref);
       }
       await batch.commit();
     }
 
+    // Then the class and everything under it: assignments with their
+    // submissions, grades, grade history, missing-work grades and
+    // exceptions, and the course materials (PANEL-106).
+    await db.recursiveDelete(classRef);
+
     return NextResponse.json({
       deleted: true,
       classId,
       studentsRemoved: enrollmentRefs.length,
+      removedFiles,
     });
   } catch (error) {
     console.error("DELETE /api/admin/classes/[classId] failed:", error);
