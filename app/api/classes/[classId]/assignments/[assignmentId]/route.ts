@@ -4,6 +4,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { getAdminAuth, getAdminDb } from "@/lib/firebaseAdmin";
 import { getEffectiveClosesAt } from "@/lib/assignmentDeadline";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { removeStorageFolder } from "@/lib/storageFolders";
 import { parseResubmissionSettings } from "@/lib/resubmission";
 import { readInstructionsRevision } from "@/lib/lateness";
 
@@ -410,42 +411,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     );
   }
 }
-const SUBMISSION_BUCKET = "assignment-submissions";
-
-/** Finds all files inside a Supabase Storage folder and its subfolders. */
-async function listStorageFiles(
-  storage: ReturnType<typeof getSupabaseAdmin>,
-  folderPath: string
-): Promise<string[]> {
-  const filePaths: string[] = [];
-  const limit = 1000;
-  let offset = 0;
-
-  while (true) {
-    const { data, error } = await storage.storage
-      .from(SUBMISSION_BUCKET)
-      .list(folderPath, { limit, offset });
-
-    if (error) throw error;
-
-    for (const entry of data ?? []) {
-      const entryPath = `${folderPath}/${entry.name}`;
-
-      if (entry.id) {
-        filePaths.push(entryPath);
-      } else {
-        const nestedFiles = await listStorageFiles(storage, entryPath);
-        filePaths.push(...nestedFiles);
-      }
-    }
-
-    if (!data || data.length < limit) break;
-
-    offset += limit;
-  }
-
-  return filePaths;
-}
 /** Deletes an assignment, its Firestore records, and its submission files. */
 export async function DELETE(request: NextRequest, { params }: RouteContext) {
   try {
@@ -454,33 +419,23 @@ export async function DELETE(request: NextRequest, { params }: RouteContext) {
 
     if (auth.error) return auth.error;
 
-    const storage = getSupabaseAdmin();
+    // Remove every submitted file first: if storage fails, the records stay
+    // and the delete can be retried, rather than leaving files nothing
+    // points at.
+    const removedSubmissionFiles = await removeStorageFolder(
+      getSupabaseAdmin(),
+      `${classId}/${assignmentId}`,
+    );
 
-    // Find every uploaded submission file for this assignment.
-    const assignmentFolder = `${classId}/${assignmentId}`;
-
-    const filePaths = await listStorageFiles(storage, assignmentFolder);
-
-    // Delete Supabase Storage files in batches.
-    for (let i = 0; i < filePaths.length; i += 1000) {
-      const batch = filePaths.slice(i, i + 1000);
-
-      const { error } = await storage.storage
-        .from(SUBMISSION_BUCKET)
-        .remove(batch);
-
-      if (error) throw error;
-    }
-
-    // Delete the assignment and all its Firestore subcollections.
-    const db = getAdminDb();
-    await db.recursiveDelete(auth.assignmentRef);
+    // Then the assignment and every subcollection under it: submissions,
+    // grades and their history, missing-work grades and exceptions.
+    await getAdminDb().recursiveDelete(auth.assignmentRef);
 
     return NextResponse.json(
       {
         deleted: true,
         id: assignmentId,
-        removedSubmissionFiles: filePaths.length,
+        removedSubmissionFiles,
       },
       { status: 200 }
     );
