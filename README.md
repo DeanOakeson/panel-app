@@ -11,6 +11,8 @@
 - TypeScript
 - Firebase Authentication
 - Firebase Admin SDK
+- Cloud Firestore
+- Supabase Storage (file uploads)
 - Tailwind CSS
 - Vercel
 
@@ -18,64 +20,34 @@
 
 ## Getting Started
 
-### 1. Clone the repository
+The quickest way to run the app is against the Firebase emulators. They run Auth and Firestore on your machine, so you don't need real keys and nothing touches the production project.
+
+### 1. Install the prerequisites
+
+* Node.js 20.9 or newer
+* Java 21 or newer, which the Firestore emulator needs
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/panel-app.git
-cd panel-app
+winget install Microsoft.OpenJDK.21      # Windows
+brew install openjdk@21                  # macOS
+sudo apt install openjdk-21-jdk          # Debian/Ubuntu
 ```
 
-### 2. Install dependencies
+Open a new terminal afterward and check it with `java -version`.
+
+### 2. Clone the repository and install dependencies
 
 ```bash
+git clone https://github.com/CS-6300-team-1/panel-app.git
+cd panel-app
 npm install
 ```
 
-### 3. Run development server
+The Firebase CLI is a dev dependency, so `npm install` covers it too.
 
-```bash
-npm run dev
-```
+### 3. Create `.env.local`
 
-### 4. Open in browser
-
-```text
-http://localhost:3000
-```
-
----
-
-## Environment Variables
-
-Create a `.env.local` file in the root directory by copying the example:
-
-```bash
-cp .env.example .env.local
-```
-
-Then fill in your Firebase values inside `.env.local`.
-
----
-
-## Local development with emulators
-
-The Firebase emulators run Auth and Firestore on your machine. You don't need real keys, and nothing touches the production project.
-
-### 1. Install Java
-
-The Firestore emulator needs Java 21 or newer.
-
-```bash
-winget install Microsoft.OpenJDK.21
-```
-
-Open a new terminal afterward and check it with `java -version`. On macOS, use `brew install openjdk@21`.
-
-The Firebase CLI is a dev dependency, so `npm install` already covers it.
-
-### 2. Create `.env.local`
-
-Use these values instead of the ones in `.env.example`:
+Create `.env.local` in the repo root with these values. Don't use the ones in `.env.example` here:
 
 ```env
 NEXT_PUBLIC_USE_EMULATORS=true
@@ -86,26 +58,66 @@ FIREBASE_PROJECT_ID=demo-panel-app
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-panel-app
 NEXT_PUBLIC_FIREBASE_API_KEY=fake-api-key
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=demo-panel-app.firebaseapp.com
+
+# File uploads go to the local storage stub (see step 4)
+SUPABASE_URL=http://127.0.0.1:54321
+SUPABASE_SECRET_KEY=e2e-stub-key
 ```
 
 The `demo-` prefix keeps the CLI fully offline. The API key can be any string.
 
-### 3. Start the emulators and the app
+### 4. Start the emulators, the storage stub and the app
 
 Run each in its own terminal:
 
 ```bash
-npm run emulators   # Auth on 9099, Firestore on 8080
-npm run dev         # app on 3000
+npm run emulators                                # Auth on 9099, Firestore on 8080, Emulator UI on 4000
+node e2e/support/supabase-stub.mjs --port 54321  # file storage for uploads
+npm run dev                                      # app on http://localhost:3000
 ```
 
-### 4. Create a test user
+The storage stub stands in for Supabase Storage. It keeps uploaded files in memory, so they're gone when it stops. You can skip it if you don't need uploads or downloads.
 
-Open the Emulator UI at http://localhost:4000. Under **Authentication**, add a user, then sign in with it at http://localhost:3000/login.
+### 5. Create users
 
-Emulator data is saved to `.emulator-data` when you stop the emulators with Ctrl+C. It loads again on the next start. Delete the folder to start fresh.
+To create an admin, run the seed script while the emulators are running:
 
-To go back to the real Firebase project, remove the three emulator variables from `.env.local` and fill in the real values.
+```bash
+ADMIN_EMAIL=admin@panel-app.test ADMIN_PASSWORD=demo1234 \
+FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
+node scripts/seed-admin.mjs
+```
+
+It prints an `ADMIN_UID=...` line. Add that line to `.env.local`, so that the admin account can't be changed from the approvals page. `npm run dev` picks up the change by itself. The uid comes from the email, so it's the same on every machine.
+
+Sign in at http://localhost:3000/login with that email and password. You land on the admin panel.
+
+To create students and professors, choose **Sign up** on the login page. A new professor needs an admin's approval, under **Professor requests**, before they can use professor features.
+
+Emulator data is saved to `.emulator-data` when you stop the emulators with Ctrl+C. It loads again on the next start. Delete the folder to start fresh. You'll need to seed the admin again after that.
+
+---
+
+## Running against the real Firebase project
+
+Copy the example file:
+
+```bash
+cp .env.example .env.local
+```
+
+Then fill in the empty values: `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` (from a Firebase service account), `NEXT_PUBLIC_FIREBASE_API_KEY`, and `SUPABASE_SECRET_KEY`. Ask a teammate for them. Never commit `.env.local`.
+
+Leave out the emulator variables, then run `npm run dev`. This setup reads and writes production data.
+
+---
+
+## Production build
+
+```bash
+npm run build
+npm start        # serves the build on http://localhost:3000
+```
 
 ---
 
